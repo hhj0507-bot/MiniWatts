@@ -30,18 +30,36 @@ jobs:
           swift --version
 
       - name: Build unsigned ipa
-        run: ./scripts/build-ipa.sh
+        id: build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          ./scripts/build-ipa.sh 2>&1 | tee /tmp/build.log
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MiniWatts-unsigned-ipa
-          path: build/export/MiniWatts-unsigned.ipa
-          if-no-files-found: error
+      - name: Collect compiler errors
+        if: always()
+        run: |
+          grep -n 'error:' /tmp/build.log > /tmp/errors.txt || echo 'no error lines' > /tmp/errors.txt
+          wc -l /tmp/build.log /tmp/errors.txt
 
       - name: Publish the ipa
-        if: success()
+        if: steps.build.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ios16-${{ github.run_number }}
           name: iOS 16 build ${{ github.run_number }}
           files: build/export/MiniWatts-unsigned.ipa
+
+      - name: Publish the build log
+        if: steps.build.outcome != 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: log-${{ github.run_number }}
+          name: build log ${{ github.run_number }}
+          files: |
+            /tmp/errors.txt
+            /tmp/build.log
+
+      - name: Fail the job if the build failed
+        if: steps.build.outcome != 'success'
+        run: exit 1
