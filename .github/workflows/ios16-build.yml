@@ -1,4 +1,4 @@
-# retry 2 — macOS runner capacity
+# retry 3 — matrix over macOS runner pools
 name: iOS 16 build
 
 on:
@@ -11,7 +11,11 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,8 +55,9 @@ jobs:
           name: iOS 16 build ${{ github.run_number }}
           files: build/export/MiniWatts-unsigned.ipa
 
-      - name: Publish the build log
+      - name: Publish the build log as a release
         if: steps.build.outcome != 'success'
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: log-${{ github.run_number }}
@@ -60,6 +65,21 @@ jobs:
           files: |
             /tmp/errors.txt
             /tmp/build.log
+
+      - name: Publish the build log as a branch
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/out
+          cp /tmp/errors.txt /tmp/build.log /tmp/out/ 2>/dev/null || true
+          cp build/export/MiniWatts-unsigned.ipa /tmp/out/ 2>/dev/null || true
+          cd /tmp/out
+          git init -q .
+          git config user.email ci@local
+          git config user.name ci
+          git add -A
+          git commit -qm "ci output ${{ github.run_number }} ${{ matrix.os }}" || true
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:ci-out-${{ matrix.os }} || true
 
       - name: Fail the job if the build failed
         if: steps.build.outcome != 'success'
