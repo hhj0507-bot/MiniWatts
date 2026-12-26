@@ -1,0 +1,47 @@
+name: iOS 16 build
+
+on:
+  push:
+    branches: [ios16]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch and apply the iOS 16 patch
+        run: |
+          curl -fsSL -o /tmp/ios16.patch "https://aka.doubaocdn.com/s/nN142RTKye"
+          git apply --verbose /tmp/ios16.patch
+          grep -c 'IPHONEOS_DEPLOYMENT_TARGET = 16.2' MiniWatts.xcodeproj/project.pbxproj
+
+      - name: Select newest Xcode
+        run: |
+          newest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+          swift --version
+
+      - name: Build unsigned ipa
+        run: ./scripts/build-ipa.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiniWatts-unsigned-ipa
+          path: build/export/MiniWatts-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Publish the ipa
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios16-${{ github.run_number }}
+          name: iOS 16 build ${{ github.run_number }}
+          files: build/export/MiniWatts-unsigned.ipa
