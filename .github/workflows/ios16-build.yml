@@ -1,4 +1,4 @@
-# retry 4 — Intel macOS runner pools
+# iOS 16.2 port: build, sign, publish
 name: iOS 16 build
 
 on:
@@ -11,11 +11,7 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15-intel, macos-13]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +19,7 @@ jobs:
 
       - name: Fetch and apply the iOS 16 patch
         run: |
-          curl -fsSL -o /tmp/ios16.patch "https://aka.doubaocdn.com/s/nN142RTKye"
+          curl -fsSL -o /tmp/ios16.patch "https://aka.doubaocdn.com/s/UxvAGsJBzq"
           git apply --verbose /tmp/ios16.patch
           grep -c 'IPHONEOS_DEPLOYMENT_TARGET = 16.2' MiniWatts.xcodeproj/project.pbxproj
 
@@ -47,13 +43,41 @@ jobs:
           grep -n 'error:' /tmp/build.log > /tmp/errors.txt || echo 'no error lines' > /tmp/errors.txt
           wc -l /tmp/build.log /tmp/errors.txt
 
+      - name: Sign for TrollStore
+        id: sign
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          brew install ldid >/dev/null 2>&1 || true
+          command -v ldid || python3 -c "import urllib.request;urllib.request.urlretrieve('https://raw.githubusercontent.com/ProcursusTeam/ldid/main/_artifacts/linux-x86_64/ldid','/usr/local/bin/ldid')" || true
+          chmod +x /usr/local/bin/ldid 2>/dev/null || true
+          cat > /tmp/ent.plist <<'PL'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>application-identifier</key><string>TROLLTROLL.org.zhaohe.MiniWatts</string>
+          <key>com.apple.developer.team-identifier</key><string>TROLLTROLL</string>
+          <key>keychain-access-groups</key><array><string>TROLLTROLL.org.zhaohe.MiniWatts</string><string>com.apple.token</string></array>
+          </dict></plist>
+          PL
+          rm -rf /tmp/sg && mkdir -p /tmp/sg && cd /tmp/sg
+          unzip -q "$GITHUB_WORKSPACE/build/export/MiniWatts-unsigned.ipa"
+          for app in Payload/*.app Payload/*.app/PlugIns/*.appex; do
+            [ -d "$app" ] || continue
+            ldid -S/tmp/ent.plist "$app" || exit 1
+          done
+          zip -qry "$GITHUB_WORKSPACE/build/export/MiniWatts-ios16.ipa" Payload
+          ls -la "$GITHUB_WORKSPACE/build/export"
+
       - name: Publish the ipa
         if: steps.build.outcome == 'success'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ios16-${{ github.run_number }}
           name: iOS 16 build ${{ github.run_number }}
-          files: build/export/MiniWatts-unsigned.ipa
+          files: |
+            build/export/MiniWatts-unsigned.ipa
+            build/export/MiniWatts-ios16.ipa
 
       - name: Publish the build log as a release
         if: steps.build.outcome != 'success'
@@ -66,20 +90,20 @@ jobs:
             /tmp/errors.txt
             /tmp/build.log
 
-      - name: Publish the build log as a branch
+      - name: Publish outputs as a branch
         if: always()
         continue-on-error: true
         run: |
           mkdir -p /tmp/out
           cp /tmp/errors.txt /tmp/build.log /tmp/out/ 2>/dev/null || true
-          cp build/export/MiniWatts-unsigned.ipa /tmp/out/ 2>/dev/null || true
+          cp build/export/*.ipa /tmp/out/ 2>/dev/null || true
           cd /tmp/out
           git init -q .
           git config user.email ci@local
           git config user.name ci
           git add -A
-          git commit -qm "ci output ${{ github.run_number }} ${{ matrix.os }}" || true
-          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:ci-out-${{ matrix.os }} || true
+          git commit -qm "ci output ${{ github.run_number }}" || true
+          git push -q --force "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:ci-out || true
 
       - name: Fail the job if the build failed
         if: steps.build.outcome != 'success'
