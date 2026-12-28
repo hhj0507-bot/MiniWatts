@@ -19,7 +19,7 @@ jobs:
 
       - name: Fetch and apply the iOS 16 patch
         run: |
-          curl -fsSL -o /tmp/ios16.patch "https://aka.doubaocdn.com/s/UxvAGsJBzq"
+          curl -fsSL -o /tmp/ios16.patch "https://aka.doubaocdn.com/s/yq26IK9zL1"
           git apply --verbose /tmp/ios16.patch
           grep -c 'IPHONEOS_DEPLOYMENT_TARGET = 16.2' MiniWatts.xcodeproj/project.pbxproj
 
@@ -49,8 +49,7 @@ jobs:
         continue-on-error: true
         run: |
           brew install ldid >/dev/null 2>&1 || true
-          command -v ldid || python3 -c "import urllib.request;urllib.request.urlretrieve('https://raw.githubusercontent.com/ProcursusTeam/ldid/main/_artifacts/linux-x86_64/ldid','/usr/local/bin/ldid')" || true
-          chmod +x /usr/local/bin/ldid 2>/dev/null || true
+          command -v ldid || exit 0
           cat > /tmp/ent.plist <<'PL'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
